@@ -1,0 +1,51 @@
+name: Build ScreenMarker APK
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Assemble and unzip the project
+        run: |
+          if ls part-*.dat > /dev/null 2>&1; then cat part-*.dat > project.zip; fi
+          test -f project.zip || { echo "project.zip / part-*.dat not found in repo root"; exit 1; }
+          mkdir proj
+          unzip -q project.zip -d proj
+          # find the folder that holds settings.gradle.kts (works with or without a nested folder)
+          ROOT=$(dirname "$(find proj -name settings.gradle.kts | head -1)")
+          echo "PROJECT_ROOT=$ROOT" >> "$GITHUB_ENV"
+          ls -la "$ROOT"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Android SDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.10.2
+      - name: Build signed release APK
+        working-directory: ${{ env.PROJECT_ROOT }}
+        run: gradle :app:assembleRelease --no-daemon --stacktrace
+      - name: Collect APK
+        run: |
+          mkdir -p release
+          cp "$PROJECT_ROOT/app/build/outputs/apk/release/app-release.apk" release/ScreenMarker.apk
+          ls -lh release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ScreenMarker-apk
+          path: release/ScreenMarker.apk
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ github.run_number }}
+          name: ScreenMarker v${{ github.run_number }}
+          files: release/ScreenMarker.apk
