@@ -21,6 +21,37 @@ jobs:
           ROOT=$(dirname "$(find proj -name settings.gradle.kts | head -1)")
           echo "PROJECT_ROOT=$ROOT" >> "$GITHUB_ENV"
           ls -la "$ROOT"
+      - name: Custom app icon (optional - put icon.png in the repo root)
+        run: |
+          if [ -f icon.png ]; then
+            echo "icon.png found - using it as the app icon"
+            pip install --quiet pillow
+            python3 - <<'PY'
+          import os
+          from PIL import Image
+          root = os.environ["PROJECT_ROOT"]
+          res = os.path.join(root, "app/src/main/res")
+          im = Image.open("icon.png").convert("RGBA")
+          w, h = im.size
+          s = min(w, h)
+          left, top = (w - s) // 2, (h - s) // 2
+          im = im.crop((left, top, left + s, top + s)).resize((432, 432), Image.LANCZOS)
+          r, g, b, a = im.resize((1, 1), Image.BOX).getpixel((0, 0))
+          os.makedirs(os.path.join(res, "drawable-nodpi"), exist_ok=True)
+          im.save(os.path.join(res, "drawable-nodpi", "ic_custom_icon.png"))
+          ns = 'xmlns:android="http://schemas.android.com/apk/res/android"'
+          open(os.path.join(res, "drawable", "ic_custom_bg.xml"), "w").write(
+              '<?xml version="1.0" encoding="utf-8"?>\n<shape %s><solid android:color="#%02X%02X%02X"/></shape>\n' % (ns, r, g, b))
+          open(os.path.join(res, "drawable", "ic_custom_fg.xml"), "w").write(
+              '<?xml version="1.0" encoding="utf-8"?>\n<inset %s android:drawable="@drawable/ic_custom_icon" android:insetLeft="17%%" android:insetTop="17%%" android:insetRight="17%%" android:insetBottom="17%%"/>\n' % ns)
+          xml = ('<?xml version="1.0" encoding="utf-8"?>\n<adaptive-icon %s>\n'
+                 '    <background android:drawable="@drawable/ic_custom_bg" />\n'
+                 '    <foreground android:drawable="@drawable/ic_custom_fg" />\n</adaptive-icon>\n') % ns
+          for n in ("ic_launcher", "ic_launcher_round"):
+              open(os.path.join(res, "mipmap-anydpi", n + ".xml"), "w").write(xml)
+          print("custom icon installed")
+          PY
+          fi
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
